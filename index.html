@@ -45,14 +45,16 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;padd
 <label class="muted" for="inputSelect">Entrada de audio</label>
 <select id="inputSelect" class="device-select"><option value="">Selecciona una entrada…</option></select>
 <div class="actions"><button id="startInputBtn" type="button">Activar entrada</button><button class="secondary" id="stopInputBtn" type="button" disabled>Detener</button></div>
-<div class="row" style="margin-top:16px"><label for="inputGain">Volumen de entrada</label><strong id="inputGainValue">50%</strong></div>
+<div class="row" style="margin-top:16px"><label for="inputGain">Nivel de entrada</label><strong id="inputGainValue">50%</strong></div>
 <input class="range" id="inputGain" type="range" min="0" max="100" value="50">
+<div class="row"><label for="guitarVolume">Volumen de guitarra procesada</label><strong id="guitarVolumeValue">80%</strong></div>
+<input class="range" id="guitarVolume" type="range" min="0" max="100" value="80">
 <div class="eq">
 <label>Distortion<input id="distAmount" type="range" min="0" max="100" value="0"><output id="distValue">0%</output></label>
 <label>Chorus<input id="chorusAmount" type="range" min="0" max="100" value="0"><output id="chorusValue">0%</output></label>
 <label>Delay<input id="delayAmount" type="range" min="0" max="100" value="0"><output id="delayValue">0%</output></label>
 </div>
-<div class="notice">Para guitarra, conecta la señal a una entrada que el Chromebook reconozca (por ejemplo, una interfaz de audio USB). Si ChromeOS no muestra MIC/AUX como entrada, la web no puede procesarlo. Empieza con volumen bajo y evita usar altavoces cerca de un micrófono para prevenir acoples; usa auriculares cuando sea posible.</div>
+<div class="notice">Este control de guitarra solo funciona cuando la señal entra primero al Chromebook o a una interfaz de audio compatible y activas la entrada aquí. Si conectas la guitarra directamente al jack MIC de la bocina, Speaker Hub no puede interceptar ni cambiar ese sonido. Empieza con volumen bajo y evita acoples.</div>
 <div class="muted" id="inputMessage" style="margin-top:10px" aria-live="polite">Entrada detenida.</div>
 </article>
 <article class="panel">
@@ -594,7 +596,9 @@ function updateGuitarEffects() {
   const distortion = Number($('distAmount').value);
   const chorus = Number($('chorusAmount').value);
   const delay = Number($('delayAmount').value);
+  const guitarVolume = Number($('guitarVolume').value) / 100;
   $('inputGainValue').textContent = $('inputGain').value + '%';
+  $('guitarVolumeValue').textContent = $('guitarVolume').value + '%';
   $('distValue').textContent = distortion + '%';
   $('chorusValue').textContent = chorus + '%';
   $('delayValue').textContent = delay + '%';
@@ -609,7 +613,7 @@ function updateGuitarEffects() {
     guitarDelayWet.gain.setTargetAtTime(delay / 100 * 0.45, audioContext.currentTime, 0.02);
     guitarDelayFeedback.gain.setTargetAtTime(delay / 100 * 0.32, audioContext.currentTime, 0.02);
   }
-  if (guitarOutputGain) guitarOutputGain.gain.setTargetAtTime(0.8, audioContext.currentTime, 0.02);
+  if (guitarOutputGain) guitarOutputGain.gain.setTargetAtTime(guitarVolume * 0.8, audioContext.currentTime, 0.02);
 }
 
 async function startLiveInput() {
@@ -683,7 +687,7 @@ function stopLiveInput() {
 
 $('startInputBtn').addEventListener('click', startLiveInput);
 $('stopInputBtn').addEventListener('click', stopLiveInput);
-['inputGain','distAmount','chorusAmount','delayAmount'].forEach(id => $(id).addEventListener('input', updateGuitarEffects));
+['inputGain','guitarVolume','distAmount','chorusAmount','delayAmount'].forEach(id => $(id).addEventListener('input', updateGuitarEffects));
 
 $('browserStatus').textContent = 'Reproductor listo';
 $('volumeValue').textContent = $('volume').value + '%';
