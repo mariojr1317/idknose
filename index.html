@@ -23,11 +23,15 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;padd
 <section class="hero"><div><div class="eyebrow">Tu audio, bajo control</div><h1>Centro de sonido.</h1><p>Reproduce archivos de tu Chromebook y ajusta su sonido. La música se envía a la salida de audio que ChromeOS tenga seleccionada, incluida tu bocina Bluetooth.</p></div></section>
 <section class="grid">
 <article class="panel">
-<h2>Salida de audio</h2><p class="sub">Elige una salida que ChromeOS ya tenga disponible.</p>
-<div class="device"><div class="speaker">🔊</div><div class="device-info"><strong id="outputName">Salida predeterminada de ChromeOS</strong><span id="outputState">Aún no has elegido una salida desde Speaker Hub.</span></div><span class="pill" id="outputPill">PREDETERMINADA</span></div>
-<div class="actions"><button id="chooseOutputBtn">Elegir bocina / salida</button><button class="secondary" id="defaultOutputBtn">Usar salida de ChromeOS</button></div>
-<div class="muted" id="outputMessage" style="margin-top:12px" aria-live="polite">Pulsa “Elegir bocina / salida” para abrir el selector de audio del navegador.</div>
-<div class="notice">La bocina debe estar conectada primero desde ChromeOS. Este selector permite escoger una salida de audio disponible; no empareja Bluetooth ni muestra todos los dispositivos emparejados. Si tu bocina no aparece aquí, revisa que ChromeOS la tenga conectada como dispositivo de audio.</div>
+<h2>Salida de audio</h2><p class="sub">Selecciona una salida de audio visible para Chrome.</p>
+<div class="device"><div class="speaker">🔊</div><div class="device-info"><strong id="outputName">Salida predeterminada de ChromeOS</strong><span id="outputState">El sistema decide dónde reproducir el audio.</span></div><span class="pill" id="outputPill">PREDETERMINADA</span></div>
+<div class="actions"><button id="refreshOutputsBtn">Buscar salidas</button><button class="secondary" id="unlockOutputsBtn">Mostrar lista completa</button><button class="secondary" id="defaultOutputBtn">Salida predeterminada</button></div>
+<label for="outputSelect" class="muted" style="display:block;margin-top:16px">Dispositivo de salida</label>
+<select id="outputSelect" style="width:100%;margin-top:7px;padding:12px;border-radius:10px;border:1px solid #383c47;background:#20232b;color:#f5f6f7">
+<option value="">Salida predeterminada de ChromeOS</option>
+</select>
+<div class="muted" id="outputMessage" style="margin-top:12px" aria-live="polite">Pulsa “Buscar salidas”. Chrome puede mostrar solo la predeterminada hasta que autorices el permiso opcional.</div>
+<div class="notice">La opción “Mostrar lista completa” solicitará permiso de micrófono porque Chrome usa ese permiso para revelar más dispositivos de audio. Speaker Hub no graba ni transmite tu micrófono: si autorizas, abre el flujo y lo cierra inmediatamente. También puedes denegar y seguir usando la salida predeterminada.</div>
 <div style="margin-top:20px"><div class="row"><strong style="font-size:13px">Batería de la bocina</strong><span class="muted">No disponible desde la página web</span></div><div class="meter"><span style="width:0%"></span></div></div>
 </article>
 <article class="panel">
@@ -113,11 +117,11 @@ async function setupAudioGraph() {
     trebleFilter.connect(audioContext.destination);
     applyEq();
 
-    if (selectedOutput) {
+    if (selectedOutput && selectedOutput.deviceId) {
       if (typeof audioContext.setSinkId === 'function') {
         await audioContext.setSinkId(selectedOutput.deviceId);
       } else {
-        $('outputMessage').textContent = 'Tu navegador no admite cambiar la salida del audio ecualizado. Selecciona la bocina en ChromeOS.';
+        $('outputMessage').textContent = 'Este navegador no permite dirigir el audio ecualizado a una salida diferente. Usa la salida predeterminada de ChromeOS.';
       }
     }
 
@@ -166,77 +170,145 @@ audio.addEventListener('play', () => {
   });
 });
 
-async function chooseAudioOutput() {
+async function loadAudioOutputs() {
   const mediaDevices = navigator.mediaDevices;
-  if (!window.isSecureContext) {
-    $('outputMessage').textContent = 'El selector requiere HTTPS. Abre Speaker Hub desde GitHub Pages.';
+  if (!mediaDevices || typeof mediaDevices.enumerateDevices !== 'function') {
+    $('outputMessage').textContent = 'Este navegador no permite consultar dispositivos de audio.';
+    return [];
+  }
+
+  try {
+    const devices = await mediaDevices.enumerateDevices();
+    const outputs = devices.filter(device => device.kind === 'audiooutput');
+    const select = $('outputSelect');
+    const previousId = selectedOutput?.deviceId || select.value;
+    select.innerHTML = '';
+
+    const defaultOption = document.createElement('option');
+    defaultOption.value = '';
+    defaultOption.textContent = 'Salida predeterminada de ChromeOS';
+    select.appendChild(defaultOption);
+
+    let selectable = 0;
+    outputs.forEach((device, index) => {
+      if (!device.deviceId || device.deviceId === 'default') return;
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+      option.textContent = device.label || 'Salida de audio ' + (index + 1);
+      select.appendChild(option);
+      selectable += 1;
+    });
+
+    if (previousId && Array.from(select.options).some(option => option.value === previousId)) {
+      select.value = previousId;
+    } else if (previousId) {
+      selectedOutput = null;
+      select.value = '';
+      $('outputName').textContent = 'Salida predeterminada de ChromeOS';
+      $('outputState').textContent = 'La salida seleccionada ya no está disponible.';
+      $('outputPill').textContent = 'PREDETERMINADA';
+    }
+
+    if (selectable === 0) {
+      $('outputMessage').textContent = 'Chrome solo está mostrando la salida predeterminada. Para intentar ver las demás, pulsa “Mostrar lista completa”.';
+    } else {
+      $('outputMessage').textContent = 'Se encontraron ' + selectable + ' salida(s) adicionales. Elige una en la lista.';
+    }
+    return outputs;
+  } catch (error) {
+    console.error(error);
+    $('outputMessage').textContent = 'No se pudieron consultar las salidas: ' + error.message;
+    return [];
+  }
+}
+
+async function applyOutputSelection() {
+  const select = $('outputSelect');
+  const deviceId = select.value;
+  if (!deviceId) {
+    await useDefaultOutput();
     return;
   }
-  if (!mediaDevices || typeof mediaDevices.selectAudioOutput !== 'function') {
-    $('outputMessage').textContent = 'Este Chrome no ofrece el selector de salidas de audio. Conecta y selecciona la bocina desde los ajustes de ChromeOS.';
+
+  const label = select.options[select.selectedIndex]?.textContent || 'Salida de audio';
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass || !('setSinkId' in AudioContextClass.prototype)) {
+    select.value = '';
+    $('outputMessage').textContent = 'Este navegador no admite AudioContext.setSinkId(). La bocina debe seleccionarse desde ChromeOS.';
     return;
   }
 
   try {
-    const device = await mediaDevices.selectAudioOutput();
-    selectedOutput = device;
-    $('outputName').textContent = device.label || 'Salida de audio seleccionada';
-    $('outputState').textContent = 'Elegida desde el selector del navegador.';
+    if (audioContext) await audioContext.setSinkId(deviceId);
+    selectedOutput = { deviceId, label };
+    $('outputName').textContent = label;
+    $('outputState').textContent = audioContext
+      ? 'El audio ecualizado se está enviando a esta salida.'
+      : 'Seleccionada; se aplicará cuando comience la reproducción.';
     $('outputPill').textContent = 'SELECCIONADA';
-
-    if (audioContext) {
-      if (typeof audioContext.setSinkId !== 'function') {
-        $('outputMessage').textContent = 'El dispositivo aparece, pero este navegador no puede redirigir el audio ecualizado. Usa la salida predeterminada de ChromeOS.';
-        return;
-      }
-      await audioContext.setSinkId(device.deviceId);
-    }
-
-    $('outputMessage').textContent = 'Salida elegida. El reproductor la utilizará al iniciar o continuar la reproducción.';
+    $('outputMessage').textContent = 'Salida seleccionada correctamente.';
   } catch (error) {
-    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
-      $('outputMessage').textContent = 'No se eligió ninguna salida. Puedes intentarlo de nuevo.';
-    } else if (error.name === 'NotFoundError') {
-      $('outputMessage').textContent = 'Chrome no encontró salidas de audio disponibles. Comprueba que la bocina esté conectada en ChromeOS.';
-    } else {
-      $('outputMessage').textContent = 'No se pudo elegir la salida: ' + error.message;
-    }
+    console.error(error);
+    select.value = '';
+    selectedOutput = null;
+    $('outputMessage').textContent = 'Chrome no permitió usar esa salida: ' + error.message + '. Prueba la salida predeterminada.';
+  }
+}
+
+async function unlockFullOutputList() {
+  if (!window.isSecureContext) {
+    $('outputMessage').textContent = 'El permiso requiere HTTPS. Abre Speaker Hub desde GitHub Pages.';
+    return;
+  }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    $('outputMessage').textContent = 'Este navegador no permite solicitar el permiso necesario para mostrar más salidas.';
+    return;
+  }
+
+  $('outputMessage').textContent = 'Esperando tu decisión sobre el permiso de micrófono…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(track => track.stop());
+    $('outputMessage').textContent = 'Permiso concedido. El flujo del micrófono ya se cerró; actualizando salidas…';
+    await loadAudioOutputs();
+  } catch (error) {
     console.warn(error);
+    if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+      $('outputMessage').textContent = 'Permiso denegado. No se activó el micrófono; puedes seguir usando la salida predeterminada.';
+    } else if (error.name === 'NotFoundError') {
+      $('outputMessage').textContent = 'No se encontró un micrófono para conceder el permiso. Puedes seguir usando la salida predeterminada de ChromeOS.';
+    } else {
+      $('outputMessage').textContent = 'No se pudo obtener el permiso: ' + error.message;
+    }
   }
 }
 
 async function useDefaultOutput() {
   selectedOutput = null;
+  $('outputSelect').value = '';
   $('outputName').textContent = 'Salida predeterminada de ChromeOS';
-  $('outputState').textContent = 'El sistema decidirá dónde reproducir el audio.';
+  $('outputState').textContent = 'El sistema decide dónde reproducir el audio.';
   $('outputPill').textContent = 'PREDETERMINADA';
   try {
     if (audioContext && typeof audioContext.setSinkId === 'function') {
       await audioContext.setSinkId('');
     }
-    $('outputMessage').textContent = 'Speaker Hub volverá a usar la salida predeterminada de ChromeOS.';
+    $('outputMessage').textContent = 'Speaker Hub está usando la salida predeterminada de ChromeOS.';
   } catch (error) {
     $('outputMessage').textContent = 'No se pudo restablecer la salida predeterminada: ' + error.message;
   }
 }
 
-$('chooseOutputBtn').addEventListener('click', chooseAudioOutput);
+$('refreshOutputsBtn').addEventListener('click', loadAudioOutputs);
+$('unlockOutputsBtn').addEventListener('click', unlockFullOutputList);
+$('outputSelect').addEventListener('change', applyOutputSelection);
 $('defaultOutputBtn').addEventListener('click', useDefaultOutput);
 
 if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
-  navigator.mediaDevices.addEventListener('devicechange', async () => {
-    if (!selectedOutput) return;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const stillAvailable = devices.some(item => item.kind === 'audiooutput' && item.deviceId === selectedOutput.deviceId);
-      if (!stillAvailable) {
-        $('outputMessage').textContent = 'La salida seleccionada ya no aparece disponible. Conecta de nuevo la bocina y vuelve a elegirla.';
-      }
-    } catch (error) {
-      console.warn('No se pudo actualizar el estado de las salidas:', error);
-    }
-  });
+  navigator.mediaDevices.addEventListener('devicechange', loadAudioOutputs);
 }
+
+loadAudioOutputs();
 
 $('volume').addEventListener('input', event => {
   const value = Number(event.target.value);
