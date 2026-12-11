@@ -41,6 +41,21 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;padd
 <div class="notice">Este control afecta solamente al reproductor de Speaker Hub. El volumen general de ChromeOS se controla desde el sistema.</div>
 </article>
 <article class="panel">
+<h2>Entrada MIC / AUX y efectos de guitarra</h2><p class="sub">Selecciona una entrada que ChromeOS reconozca. Puede ser micrófono, interfaz USB o entrada de línea.</p>
+<label class="muted" for="inputSelect">Entrada de audio</label>
+<select id="inputSelect" class="device-select"><option value="">Selecciona una entrada…</option></select>
+<div class="actions"><button id="startInputBtn" type="button">Activar entrada</button><button class="secondary" id="stopInputBtn" type="button" disabled>Detener</button></div>
+<div class="row" style="margin-top:16px"><label for="inputGain">Volumen de entrada</label><strong id="inputGainValue">50%</strong></div>
+<input class="range" id="inputGain" type="range" min="0" max="100" value="50">
+<div class="eq">
+<label>Distortion<input id="distAmount" type="range" min="0" max="100" value="0"><output id="distValue">0%</output></label>
+<label>Chorus<input id="chorusAmount" type="range" min="0" max="100" value="0"><output id="chorusValue">0%</output></label>
+<label>Delay<input id="delayAmount" type="range" min="0" max="100" value="0"><output id="delayValue">0%</output></label>
+</div>
+<div class="notice">Para guitarra, conecta la señal a una entrada que el Chromebook reconozca (por ejemplo, una interfaz de audio USB). Si ChromeOS no muestra MIC/AUX como entrada, la web no puede procesarlo. Empieza con volumen bajo y evita usar altavoces cerca de un micrófono para prevenir acoples; usa auriculares cuando sea posible.</div>
+<div class="muted" id="inputMessage" style="margin-top:10px" aria-live="polite">Entrada detenida.</div>
+</article>
+<article class="panel">
 <h2>Reproductor</h2><p class="sub">Selecciona un archivo de audio guardado en tu Chromebook.</p>
 <div class="track"><div class="cover">♫</div><div class="trackinfo"><strong id="trackName">Ninguna canción seleccionada</strong><span id="trackMeta">Archivo local</span></div><button class="secondary" id="chooseAudioBtn" type="button">Elegir audio</button><input class="file-picker" id="audioFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm"></div>
 <div class="uploadbox" id="audioDropZone">Arrastra aquí un archivo de audio desde Archivos de ChromeOS
@@ -409,6 +424,21 @@ async function scanAudioPorts() {
       });
     }
 
+    const inputSelect = $('inputSelect');
+    const previousInput = inputSelect.value;
+    inputSelect.innerHTML = '';
+    const inputPlaceholder = document.createElement('option');
+    inputPlaceholder.value = '';
+    inputPlaceholder.textContent = 'Selecciona una entrada…';
+    inputSelect.appendChild(inputPlaceholder);
+    audioDevices.filter(device => device.kind === 'audioinput').forEach((device, index) => {
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+      option.textContent = device.label || 'Entrada de audio ' + (index + 1) + ' (nombre oculto; concede permiso para identificarla)';
+      inputSelect.appendChild(option);
+    });
+    if (previousInput && Array.from(inputSelect.options).some(option => option.value === previousInput)) inputSelect.value = previousInput;
+
     const inputs = audioDevices.filter(device => device.kind === 'audioinput').length;
     const outputs = audioDevices.filter(device => device.kind === 'audiooutput').length;
     $('portsMessage').textContent = 'Chrome muestra ' + inputs + ' entrada(s) de audio y ' + outputs + ' salida(s). Los nombres pueden requerir permiso de micrófono.';
@@ -534,6 +564,126 @@ $('audioFile').addEventListener('change', event => {
 audio.addEventListener('error', () => {
   if (audio.currentSrc) setPlayerMessage('No se pudo reproducir este archivo. Prueba con otro formato de audio.');
 });
+
+
+let liveInputStream = null;
+let liveInputSource = null;
+let inputGainNode = null;
+let guitarShaper = null;
+let guitarChorus = null;
+let chorusLfo = null;
+let chorusLfoGain = null;
+let guitarDelay = null;
+let guitarDelayFeedback = null;
+let guitarDelayWet = null;
+let guitarOutputGain = null;
+
+function makeDistortionCurve(amount) {
+  const samples = 44100;
+  const curve = new Float32Array(samples);
+  const k = Math.max(0, amount) * 8;
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = k === 0 ? x : ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+  }
+  return curve;
+}
+
+function updateGuitarEffects() {
+  const gain = Number($('inputGain').value) / 100;
+  const distortion = Number($('distAmount').value);
+  const chorus = Number($('chorusAmount').value);
+  const delay = Number($('delayAmount').value);
+  $('inputGainValue').textContent = $('inputGain').value + '%';
+  $('distValue').textContent = distortion + '%';
+  $('chorusValue').textContent = chorus + '%';
+  $('delayValue').textContent = delay + '%';
+  if (!audioContext || !inputGainNode) return;
+  inputGainNode.gain.setTargetAtTime(gain, audioContext.currentTime, 0.02);
+  if (guitarShaper) guitarShaper.curve = makeDistortionCurve(distortion);
+  if (guitarChorus && chorusLfoGain) {
+    guitarChorus.delayTime.setTargetAtTime(0.012, audioContext.currentTime, 0.02);
+    chorusLfoGain.gain.setTargetAtTime(chorus / 100 * 0.008, audioContext.currentTime, 0.02);
+  }
+  if (guitarDelayWet && guitarDelayFeedback) {
+    guitarDelayWet.gain.setTargetAtTime(delay / 100 * 0.45, audioContext.currentTime, 0.02);
+    guitarDelayFeedback.gain.setTargetAtTime(delay / 100 * 0.32, audioContext.currentTime, 0.02);
+  }
+  if (guitarOutputGain) guitarOutputGain.gain.setTargetAtTime(0.8, audioContext.currentTime, 0.02);
+}
+
+async function startLiveInput() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('inputMessage').textContent = 'Este navegador no permite acceder a entradas de audio.';
+    return;
+  }
+  if (liveInputStream) stopLiveInput();
+  try {
+    const deviceId = $('inputSelect').value;
+    const constraints = { audio: deviceId ? { deviceId: { exact: deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+    liveInputStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (!audioContext) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      audioContext = new AudioContextClass();
+    }
+    await audioContext.resume();
+    liveInputSource = audioContext.createMediaStreamSource(liveInputStream);
+    inputGainNode = audioContext.createGain();
+    guitarShaper = audioContext.createWaveShaper();
+    guitarShaper.oversample = '4x';
+    guitarChorus = audioContext.createDelay(0.05);
+    chorusLfo = audioContext.createOscillator();
+    chorusLfo.frequency.value = 0.8;
+    chorusLfoGain = audioContext.createGain();
+    guitarDelay = audioContext.createDelay(1.5);
+    guitarDelay.delayTime.value = 0.28;
+    guitarDelayFeedback = audioContext.createGain();
+    guitarDelayWet = audioContext.createGain();
+    guitarOutputGain = audioContext.createGain();
+    guitarOutputGain.gain.value = 0.8;
+
+    liveInputSource.connect(inputGainNode);
+    inputGainNode.connect(guitarShaper);
+    guitarShaper.connect(guitarChorus);
+    guitarChorus.connect(guitarOutputGain);
+    guitarChorus.connect(guitarDelay);
+    guitarDelay.connect(guitarDelayFeedback);
+    guitarDelayFeedback.connect(guitarDelay);
+    guitarDelay.connect(guitarDelayWet);
+    guitarDelayWet.connect(guitarOutputGain);
+    guitarOutputGain.connect(audioContext.destination);
+    chorusLfo.connect(chorusLfoGain);
+    chorusLfoGain.connect(guitarChorus.delayTime);
+    chorusLfo.start();
+    updateGuitarEffects();
+    $('startInputBtn').disabled = true;
+    $('stopInputBtn').disabled = false;
+    const track = liveInputStream.getAudioTracks()[0];
+    $('inputMessage').textContent = 'Entrada activa: ' + (track.label || 'dispositivo de audio') + '. Ajusta volumen y efectos.';
+  } catch (error) {
+    console.error(error);
+    stopLiveInput();
+    $('inputMessage').textContent = 'No se pudo activar la entrada: ' + error.message + '. Comprueba el permiso y que el dispositivo aparezca en ChromeOS.';
+  }
+}
+
+function stopLiveInput() {
+  if (liveInputStream) liveInputStream.getTracks().forEach(track => track.stop());
+  liveInputStream = null;
+  if (liveInputSource) { try { liveInputSource.disconnect(); } catch (_) {} }
+  if (chorusLfo) { try { chorusLfo.stop(); } catch (_) {} }
+  [liveInputSource,inputGainNode,guitarShaper,guitarChorus,chorusLfo,chorusLfoGain,guitarDelay,guitarDelayFeedback,guitarDelayWet,guitarOutputGain].forEach(node => {
+    if (node) { try { node.disconnect(); } catch (_) {} }
+  });
+  liveInputSource = inputGainNode = guitarShaper = guitarChorus = chorusLfo = chorusLfoGain = guitarDelay = guitarDelayFeedback = guitarDelayWet = guitarOutputGain = null;
+  $('startInputBtn').disabled = false;
+  $('stopInputBtn').disabled = true;
+  $('inputMessage').textContent = 'Entrada detenida.';
+}
+
+$('startInputBtn').addEventListener('click', startLiveInput);
+$('stopInputBtn').addEventListener('click', stopLiveInput);
+['inputGain','distAmount','chorusAmount','delayAmount'].forEach(id => $(id).addEventListener('input', updateGuitarEffects));
 
 $('browserStatus').textContent = 'Reproductor listo';
 $('volumeValue').textContent = $('volume').value + '%';
