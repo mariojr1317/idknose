@@ -6,10 +6,10 @@ Panel web para reproducir archivos de audio locales desde Chromebook, aplicar un
 
 1. Conecta tu bocina desde los ajustes rápidos de ChromeOS.
 2. Abre Speaker Hub desde GitHub Pages (HTTPS).
-3. Pulsa **Elegir bocina / salida**. Chrome mostrará el selector de salidas de audio que permite utilizar.
-4. Selecciona la bocina que ya aparece conectada en ChromeOS.
-5. El ecualizador dirige el audio a esa salida mediante `AudioContext.setSinkId()`, cuando el navegador lo admite.
-6. También puedes escoger **Usar salida de ChromeOS** para volver a la salida predeterminada.
+3. Pulsa **Buscar salidas** para consultar los dispositivos que Chrome permite mostrar.
+4. Si solo aparece la salida predeterminada, **Mostrar lista completa (permiso micrófono)** es una opción voluntaria: Chrome pedirá permiso, y la página cierra inmediatamente el flujo después de obtenerlo.
+5. Cuando aparezca tu bocina, selecciónala en el menú de salida.
+6. Reproduce música y ajusta el ecualizador y volumen del reproductor.
 
 La ecualización se realiza con Web Audio API (filtros low-shelf, peaking y high-shelf) y solo afecta al audio reproducido en Speaker Hub. No ecualiza el audio del sistema ni de otras aplicaciones.
 
