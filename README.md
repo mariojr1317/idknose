@@ -27,11 +27,15 @@ Para cargarla localmente, abre `chrome://extensions`, activa el modo de desarrol
 
 ## Selector de salida de audio
 
-Speaker Hub usa `navigator.mediaDevices.selectAudioOutput()` para abrir el selector seguro del navegador y `AudioContext.setSinkId()` para dirigir el sonido procesado al dispositivo seleccionado. Estas funciones requieren un contexto seguro (HTTPS), una acción del usuario y compatibilidad del navegador.
+Chrome no expone `MediaDevices.selectAudioOutput()` en la versión usada por este proyecto. Speaker Hub utiliza una alternativa compatible con Chrome:
 
-El selector muestra las salidas de audio que el navegador permite usar; no es un administrador Bluetooth y no enumera todos los dispositivos emparejados. Si la bocina no aparece en el selector aunque figure conectada en ChromeOS, ChromeOS o el navegador no la está exponiendo como una salida seleccionable para esa página. En ese caso, usa **Usar salida de ChromeOS** y verifica la salida desde los ajustes rápidos del sistema.
+1. **Buscar salidas** consulta `navigator.mediaDevices.enumerateDevices()`. Sin permiso de micrófono, Chrome puede mostrar solo la salida predeterminada.
+2. **Mostrar lista completa** solicita permiso de micrófono de forma voluntaria. Chrome documenta que ese permiso permite enumerar la lista completa de dispositivos multimedia.
+3. Si se concede el permiso, Speaker Hub detiene inmediatamente todas las pistas del flujo de micrófono y vuelve a consultar las salidas. No graba, almacena ni transmite audio del micrófono.
+4. El usuario elige una salida en el menú. `AudioContext.setSinkId()` envía el audio ecualizado a esa salida, cuando el navegador lo admite.
+5. El permiso puede denegarse; en ese caso el reproductor sigue utilizando la salida predeterminada de ChromeOS.
 
-La página no puede leer todos los dispositivos Bluetooth emparejados, obtener de forma fiable su estado de conexión, controlar el volumen general de ChromeOS ni detectar un cable AUX genérico. Tampoco puede consultar la batería Bluetooth mediante una API web estándar.
+La conexión Bluetooth se realiza desde ChromeOS. Este selector no empareja dispositivos ni muestra todos los dispositivos Bluetooth conocidos: solo muestra las salidas de audio que Chrome expone a la página.
 
 ### Sobre `chrome.bluetooth`
 
@@ -40,7 +44,8 @@ La API `chrome.bluetooth` documentada por Google es una API de ChromeOS dentro d
 Google está retirando Chrome Apps gradualmente: el soporte para Chrome Apps instaladas por usuarios terminó en julio de 2025; algunas aplicaciones instaladas por administradores siguen sujetas a las fechas de retirada de ChromeOS. Por eso SPEAKER HUB no depende de una Chrome App heredada.
 
 Referencias oficiales:
-- https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/selectAudioOutput
+- https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices
+- https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
 - https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId
 - https://developer.chrome.com/blog/audiocontext-setsinkid
 - https://developer.chrome.com/docs/apps/reference/bluetooth
