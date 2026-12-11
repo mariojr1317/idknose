@@ -1,14 +1,15 @@
 # SPEAKER HUB
 
-Panel web para reproducir archivos de audio locales desde Chromebook, aplicar un ecualizador real de tres bandas y utilizar la salida de audio predeterminada de ChromeOS.
+Panel web para reproducir archivos de audio locales desde Chromebook, aplicar un ecualizador real de tres bandas y elegir una salida de audio disponible en el navegador (por ejemplo, una bocina Bluetooth ya conectada en ChromeOS).
 
 ## Cómo funciona
 
-1. Conecta tu bocina Bluetooth desde los ajustes rápidos de ChromeOS.
-2. Abre Speaker Hub desde GitHub Pages.
-3. Selecciona un archivo de audio de tu Chromebook.
-4. Reproduce la música. El navegador utiliza la salida de audio que ChromeOS tenga seleccionada.
-5. Ajusta el volumen del reproductor y las bandas de graves, medios y agudos.
+1. Conecta tu bocina desde los ajustes rápidos de ChromeOS.
+2. Abre Speaker Hub desde GitHub Pages (HTTPS).
+3. Pulsa **Elegir bocina / salida**. Chrome mostrará el selector de salidas de audio que permite utilizar.
+4. Selecciona la bocina que ya aparece conectada en ChromeOS.
+5. El ecualizador dirige el audio a esa salida mediante `AudioContext.setSinkId()`, cuando el navegador lo admite.
+6. También puedes escoger **Usar salida de ChromeOS** para volver a la salida predeterminada.
 
 La ecualización se realiza con Web Audio API (filtros low-shelf, peaking y high-shelf) y solo afecta al audio reproducido en Speaker Hub. No ecualiza el audio del sistema ni de otras aplicaciones.
 
@@ -24,22 +25,27 @@ La carpeta `extension/` contiene una extensión MV3 sencilla que abre Speaker Hu
 
 Para cargarla localmente, abre `chrome://extensions`, activa el modo de desarrollador si tu administrador lo permite y elige **Cargar descomprimida** apuntando a la carpeta `extension/`. En dispositivos administrados por una escuela, esta opción puede estar bloqueada por políticas del administrador. No intentes eludir esas políticas.
 
-## Limitaciones Bluetooth
+## Selector de salida de audio
 
-- La web usa la salida predeterminada del navegador/ChromeOS, por lo que el audio irá a la bocina que ya hayas seleccionado en el sistema.
-- Una página web no puede enumerar todos los dispositivos Bluetooth emparejados ni confirmar cuál está conectado.
-- Una página web no puede controlar el volumen general de ChromeOS ni detectar un cable AUX genérico.
-- El dato de batería del dispositivo no está disponible a través de una página web estándar.
+Speaker Hub usa `navigator.mediaDevices.selectAudioOutput()` para abrir el selector seguro del navegador y `AudioContext.setSinkId()` para dirigir el sonido procesado al dispositivo seleccionado. Estas funciones requieren un contexto seguro (HTTPS), una acción del usuario y compatibilidad del navegador.
+
+El selector muestra las salidas de audio que el navegador permite usar; no es un administrador Bluetooth y no enumera todos los dispositivos emparejados. Si la bocina no aparece en el selector aunque figure conectada en ChromeOS, ChromeOS o el navegador no la está exponiendo como una salida seleccionable para esa página. En ese caso, usa **Usar salida de ChromeOS** y verifica la salida desde los ajustes rápidos del sistema.
+
+La página no puede leer todos los dispositivos Bluetooth emparejados, obtener de forma fiable su estado de conexión, controlar el volumen general de ChromeOS ni detectar un cable AUX genérico. Tampoco puede consultar la batería Bluetooth mediante una API web estándar.
 
 ### Sobre `chrome.bluetooth`
 
-La documentación de `chrome.bluetooth` está en la sección de **Platform Apps APIs** de Chrome, funciona en ChromeOS y describe propiedades como `connected`, `paired` y `batteryPercentage`. Sin embargo, no es una API disponible para una extensión MV3 normal. Además, Google indica que Chrome Apps dejaron de tener soporte general en ChromeOS en enero de 2025. Por eso no se incluye código que dependa de esa API como si fuera compatible con una extensión moderna.
+La API `chrome.bluetooth` documentada por Google es una API de ChromeOS dentro de **Platform Apps APIs**. Puede devolver propiedades `connected`, `paired` y `batteryPercentage`, pero no es una API que se deba declarar en una extensión Manifest V3 normal. La migración oficial señala Web Bluetooth como soporte parcial, no como acceso a la lista del sistema.
+
+Google está retirando Chrome Apps gradualmente: el soporte para Chrome Apps instaladas por usuarios terminó en julio de 2025; algunas aplicaciones instaladas por administradores siguen sujetas a las fechas de retirada de ChromeOS. Por eso SPEAKER HUB no depende de una Chrome App heredada.
 
 Referencias oficiales:
+- https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/selectAudioOutput
+- https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId
+- https://developer.chrome.com/blog/audiocontext-setsinkid
 - https://developer.chrome.com/docs/apps/reference/bluetooth
-- https://developer.chrome.com/docs/apps/
-- https://developer.chrome.com/docs/apps/migration/
-- https://developer.chrome.com/docs/extensions/develop/concepts/messaging
+- https://www.chromium.org/chrome-apps/
+- https://support.google.com/chrome/a/answer/15950395
 
 ## Archivos principales
 
