@@ -4,12 +4,13 @@ Panel web para reproducir archivos de audio locales desde Chromebook, aplicar un
 
 ## Cómo funciona
 
-1. Conecta tu bocina desde los ajustes rápidos de ChromeOS.
-2. Abre Speaker Hub desde GitHub Pages (HTTPS).
-3. Pulsa **Buscar salidas** para consultar los dispositivos que Chrome permite mostrar.
-4. Si solo aparece la salida predeterminada, **Mostrar lista completa (permiso micrófono)** es una opción voluntaria: Chrome pedirá permiso, y la página cierra inmediatamente el flujo después de obtenerlo.
-5. Cuando aparezca tu bocina, selecciónala en el menú de salida.
-6. Reproduce música y ajusta el ecualizador y volumen del reproductor.
+1. Conecta tu bocina desde los ajustes de ChromeOS.
+2. Abre Speaker Hub desde GitHub Pages.
+3. Pulsa **Elegir audio** y selecciona un archivo desde Archivos de ChromeOS, o arrástralo hasta el área punteada.
+4. Reproduce el audio y ajusta volumen y ecualizador.
+5. En **Puertos y dispositivos conectados**, pulsa **Detectar puertos** para ver las entradas y salidas de audio que ChromeOS expone.
+6. Si los nombres aparecen ocultos, puedes pulsar **Mostrar nombres de micrófonos (permiso)**. El navegador pedirá permiso; Speaker Hub cerrará inmediatamente las pistas de audio y no graba ni transmite el micrófono.
+7. **Buscar USB compatibles** abre el selector de WebUSB. Solo se mostrarán dispositivos compatibles que el usuario pueda autorizar.
 
 La ecualización se realiza con Web Audio API (filtros low-shelf, peaking y high-shelf) y solo afecta al audio reproducido en Speaker Hub. No ecualiza el audio del sistema ni de otras aplicaciones.
 
@@ -24,6 +25,14 @@ URL prevista: https://mariojr1317.github.io/idknose/
 La carpeta `extension/` contiene una extensión MV3 sencilla que abre Speaker Hub desde el menú de extensiones. No solicita permisos de Bluetooth ni lee dispositivos del sistema.
 
 Para cargarla localmente, abre `chrome://extensions`, activa el modo de desarrollador si tu administrador lo permite y elige **Cargar descomprimida** apuntando a la carpeta `extension/`. En dispositivos administrados por una escuela, esta opción puede estar bloqueada por políticas del administrador. No intentes eludir esas políticas.
+
+## Entradas, puertos y dispositivos
+
+- `navigator.mediaDevices.enumerateDevices()` lista los dispositivos de audio que el navegador expone: entradas (micrófonos) y salidas (altavoces, auriculares, dispositivos Bluetooth o USB que ChromeOS registre como audio).
+- Chrome puede ocultar nombres hasta que el usuario concede permiso de micrófono. El botón opcional solicita ese permiso y cierra el flujo inmediatamente; no se graba ni transmite audio.
+- WebUSB puede listar con `getDevices()` los dispositivos USB previamente autorizados para este sitio. `requestDevice()` muestra un selector y requiere una acción explícita del usuario. No es un escáner de todos los puertos físicos ni todos los periféricos USB son accesibles desde una página web.
+- Un micrófono o auricular USB normalmente se identifica en la lista de audio si ChromeOS lo reconoce y lo publica como entrada/salida. Algunos dispositivos de audio USB estándar están gestionados directamente por ChromeOS y no aparecen en la lista WebUSB.
+- AUX es analógico. No existe una API web universal para consultar si hay un cable AUX insertado. Si ChromeOS expone el conector como un dispositivo de entrada o salida, puede aparecer en la lista de audio, pero no se garantiza que el navegador pueda distinguir si está conectado físicamente.
 
 ## Selector de salida de audio
 
@@ -47,6 +56,9 @@ Referencias oficiales:
 - https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices
 - https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
 - https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId
+- https://developer.mozilla.org/en-US/docs/Web/API/USB
+- https://developer.mozilla.org/en-US/docs/Web/API/USB/requestDevice
+- https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices
 - https://developer.chrome.com/blog/audiocontext-setsinkid
 - https://developer.chrome.com/docs/apps/reference/bluetooth
 - https://www.chromium.org/chrome-apps/
